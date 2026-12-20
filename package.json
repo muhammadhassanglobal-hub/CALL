@@ -1,0 +1,46 @@
+{
+  "name": "callflow-app",
+  "version": "1.0.0",
+  "description": "CallFlow Inbound Call Tracking & Pay-Per-Call App (Windows EXE & Android APK)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:exe": "electron-builder --win portable"
+  },
+  "dependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2"
+  },
+  "devDependencies": {
+    "electron": "^32.2.0",
+    "electron-builder": "^25.1.8",
+    "@capacitor/assets": "^3.0.5"
+  },
+  "build": {
+    "appId": "com.callflow.app",
+    "productName": "CallFlow",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "www/**/*",
+      "assets/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico"
+    },
+    "portable": {
+      "artifactName": "CallFlow-Windows.exe"
+    }
+  }
+}

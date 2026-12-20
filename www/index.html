@@ -1,0 +1,1878 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CallFlow — Inbound Call Tracking &amp; Pay-Per-Call Dashboard</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-app-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-firestore-compat.js"></script>
+  <style>
+    :root {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    body {
+      background-color: #f8fafc;
+      color: #0f172a;
+      overflow-x: hidden;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .nav-item.active {
+      background-color: #eef2ff;
+      color: #4338ca;
+      font-weight: 600;
+    }
+    .nav-item.active svg { color: #4338ca; }
+    .pulse-dot {
+      animation: pulseRing 1.8s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @keyframes pulseRing {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(1.25); }
+    }
+    .wave-bar {
+      animation: waveBounce 0.9s ease-in-out infinite alternate;
+    }
+    @keyframes waveBounce {
+      from { transform: scaleY(0.25); }
+      to { transform: scaleY(1); }
+    }
+    .code-block {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col lg:flex-row">
+
+  <!-- Mobile Top Header -->
+  <header class="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center gap-2.5">
+      <button id="mobile-menu-btn" type="button" class="p-2 rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Toggle Menu">
+        <i data-lucide="menu" class="w-5 h-5"></i>
+      </button>
+      <div class="flex items-center gap-2">
+        <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center text-white font-bold text-sm">CF</div>
+        <span class="font-bold text-slate-900 tracking-tight">CallFlow</span>
+      </div>
+    </div>
+    <button id="mobile-sim-btn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-medium hover:bg-indigo-700">
+      <i data-lucide="phone-call" class="w-3.5 h-3.5"></i>
+      Simulate Call
+    </button>
+  </header>
+
+  <!-- Mobile Overlay -->
+  <div id="sidebar-overlay" class="fixed inset-0 bg-slate-900/40 z-30 hidden lg:hidden"></div>
+
+  <!-- Sidebar -->
+  <aside id="sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-64 bg-white border-r border-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200">
+    <div class="p-5 border-b border-slate-100 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-indigo-600 flex items-center justify-center text-white font-bold shadow-sm">
+          <i data-lucide="phone-forwarded" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <div class="font-bold text-slate-900 leading-tight">CallFlow</div>
+          <div class="text-[11px] text-slate-500 font-medium">Pay-Per-Call Engine</div>
+        </div>
+      </div>
+      <button id="close-sidebar-btn" type="button" class="lg:hidden p-1.5 rounded-lg text-slate-400 hover:bg-slate-100" aria-label="Close Menu">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <div class="px-3 py-4 flex-1 overflow-y-auto space-y-1">
+      <button type="button" data-tab="overview" class="nav-item active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+        <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
+        Overview
+      </button>
+      <button type="button" data-tab="campaigns" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+        <i data-lucide="git-branch" class="w-4 h-4"></i>
+        Campaigns &amp; IVR
+      </button>
+      <button type="button" data-tab="buyers" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+        <i data-lucide="users" class="w-4 h-4"></i>
+        Buyers &amp; RTB Routing
+      </button>
+      <button type="button" data-tab="simulator" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+        <i data-lucide="radio" class="w-4 h-4"></i>
+        Live Call Simulator
+        <span class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">LIVE</span>
+      </button>
+      <button type="button" data-tab="logs" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+        <i data-lucide="list-music" class="w-4 h-4"></i>
+        Call Logs &amp; Audio
+      </button>
+      <div class="pt-3 mt-3 border-t border-slate-100">
+        <div class="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Database &amp; Cloud</div>
+        <button type="button" data-tab="firebase" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+          <i data-lucide="flame" class="w-4 h-4"></i>
+          Firebase Live DB
+          <span id="fb-nav-badge" class="ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700">SETUP</span>
+        </button>
+        <button type="button" data-tab="backend" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-600 hover:bg-slate-50 transition-colors">
+          <i data-lucide="database" class="w-4 h-4"></i>
+          Python + MySQL Schema
+        </button>
+      </div>
+    </div>
+
+    <div class="p-4 border-t border-slate-100 bg-slate-50/70">
+      <div class="flex items-center gap-2 text-xs text-slate-600 mb-2">
+        <span id="sidebar-db-dot" class="w-2 h-2 rounded-full bg-amber-500 pulse-dot"></span>
+        <span id="sidebar-db-label" class="font-medium">Local Mode ($0)</span>
+      </div>
+      <div id="sidebar-db-sub" class="text-[11px] text-slate-500 leading-relaxed">
+        Connect Firebase Firestore in "Firebase Live DB" tab for real-time cloud sync.
+      </div>
+      <button id="reset-demo-btn" type="button" class="mt-2.5 w-full text-xs text-slate-500 hover:text-slate-800 py-1.5 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 transition-colors">
+        Reset Sample Data
+      </button>
+    </div>
+  </aside>
+
+  <!-- Main Content -->
+  <main class="flex-1 min-w-0 flex flex-col">
+    <!-- Desktop Top Bar -->
+    <div class="hidden lg:flex items-center justify-between bg-white border-b border-slate-200 px-6 py-3.5 sticky top-0 z-20">
+      <div>
+        <h1 id="page-title" class="text-lg font-bold text-slate-900">Overview</h1>
+        <p id="page-subtitle" class="text-xs text-slate-500">Real-time inbound call analytics, routing performance, and payout tracking</p>
+      </div>
+      <div class="flex items-center gap-3">
+        <button id="export-csv-top" type="button" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-medium hover:bg-slate-50 transition-colors">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i>
+          Export Logs CSV
+        </button>
+        <button id="desktop-sim-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm transition-colors">
+          <i data-lucide="phone-call" class="w-3.5 h-3.5"></i>
+          Simulate Inbound Call
+        </button>
+      </div>
+    </div>
+
+    <!-- Views Container -->
+    <div class="p-4 sm:p-6 max-w-7xl w-full mx-auto space-y-6 flex-1">
+
+      <!-- ==================== VIEW 1: OVERVIEW ==================== -->
+      <section id="view-overview" class="space-y-6">
+        <!-- KPI Cards -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>Total Inbound Calls</span>
+              <span class="p-1.5 rounded-lg bg-indigo-50 text-indigo-600"><i data-lucide="phone-incoming" class="w-4 h-4"></i></span>
+            </div>
+            <div id="kpi-total-calls" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">0</div>
+            <div id="kpi-converted-sub" class="text-xs text-emerald-600 font-medium mt-1">0 qualified calls</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>Gross Payout Revenue</span>
+              <span class="p-1.5 rounded-lg bg-emerald-50 text-emerald-600"><i data-lucide="dollar-sign" class="w-4 h-4"></i></span>
+            </div>
+            <div id="kpi-revenue" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">$0.00</div>
+            <div id="kpi-rpc" class="text-xs text-slate-500 mt-1 tabular-nums">$0.00 avg RPC</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>Est. Telecom Cost (Telnyx)</span>
+              <span class="p-1.5 rounded-lg bg-amber-50 text-amber-600"><i data-lucide="activity" class="w-4 h-4"></i></span>
+            </div>
+            <div id="kpi-telecom" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">$0.00</div>
+            <div id="kpi-net-margin" class="text-xs text-emerald-600 font-medium mt-1 tabular-nums">Net: $0.00</div>
+          </div>
+          <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm">
+            <div class="flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>Avg Call Duration</span>
+              <span class="p-1.5 rounded-lg bg-violet-50 text-violet-600"><i data-lucide="clock" class="w-4 h-4"></i></span>
+            </div>
+            <div id="kpi-duration" class="text-2xl font-bold text-slate-900 mt-2 tabular-nums">0m 00s</div>
+            <div id="kpi-active-buyers" class="text-xs text-slate-500 mt-1">0 active buyers</div>
+          </div>
+        </div>
+
+        <!-- Chart + Buyer Capacity -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          <div class="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-5 shadow-sm">
+            <div class="flex items-center justify-between mb-4">
+              <div>
+                <h2 class="text-sm font-bold text-slate-900">Campaign Performance (Calls &amp; Revenue)</h2>
+                <p class="text-xs text-slate-500">Live updates as you run simulated calls</p>
+              </div>
+              <span class="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-medium">Real-Time</span>
+            </div>
+            <div class="relative h-72">
+              <canvas id="overview-chart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col">
+            <div class="flex items-center justify-between mb-4">
+              <h2 class="text-sm font-bold text-slate-900">Buyer Daily Caps</h2>
+              <button type="button" data-jump="buyers" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">Manage</button>
+            </div>
+            <div id="overview-buyer-caps" class="space-y-3.5 flex-1"></div>
+          </div>
+        </div>
+
+        <!-- Recent Calls -->
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <h2 class="text-sm font-bold text-slate-900">Recent Call Activity</h2>
+            <button type="button" data-jump="logs" class="text-xs font-medium text-indigo-600 hover:text-indigo-800">View All Logs</button>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th class="px-4 py-3">Time</th>
+                  <th class="px-4 py-3">Caller ID</th>
+                  <th class="px-4 py-3">Campaign</th>
+                  <th class="px-4 py-3">Routed Buyer</th>
+                  <th class="px-4 py-3">Duration</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Payout</th>
+                </tr>
+              </thead>
+              <tbody id="overview-recent-calls" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: CAMPAIGNS & IVR ==================== -->
+      <section id="view-campaigns" class="hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Inbound Campaigns &amp; IVR Trees</h2>
+            <p class="text-xs text-slate-500">Configure tracking DIDs, payout duration rules, RTB mode, and Press 1 / Press 2 IVR routing</p>
+          </div>
+          <button id="open-campaign-modal-btn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            New Campaign
+          </button>
+        </div>
+
+        <div id="campaigns-grid" class="grid grid-cols-1 lg:grid-cols-2 gap-5"></div>
+      </section>
+
+      <!-- ==================== VIEW 3: BUYERS & RTB ROUTING ==================== -->
+      <section id="view-buyers" class="hidden space-y-6">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-base font-bold text-slate-900">Buyers, Targets &amp; RTB Configuration</h2>
+            <p class="text-xs text-slate-500">Set priority, daily caps, SIP vs PSTN destination, and Real-Time Bidding ranges</p>
+          </div>
+          <button id="open-buyer-modal-btn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm">
+            <i data-lucide="user-plus" class="w-4 h-4"></i>
+            Add Buyer Target
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th class="px-4 py-3">Buyer / Target</th>
+                  <th class="px-4 py-3">Destination (SIP / PSTN)</th>
+                  <th class="px-4 py-3">Priority</th>
+                  <th class="px-4 py-3">Daily Cap</th>
+                  <th class="px-4 py-3">Payout / RTB Range</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody id="buyers-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: LIVE CALL SIMULATOR ==================== -->
+      <section id="view-simulator" class="hidden space-y-6">
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <!-- Left: Incoming Call Config -->
+          <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <h2 class="text-sm font-bold text-slate-900">1. Configure Test Call</h2>
+              <span class="text-[11px] font-medium px-2 py-0.5 rounded bg-indigo-50 text-indigo-700">$0 Sandbox</span>
+            </div>
+
+            <div>
+              <label for="sim-campaign" class="block text-xs font-medium text-slate-700 mb-1">Target Campaign</label>
+              <select id="sim-campaign" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="sim-caller" class="block text-xs font-medium text-slate-700 mb-1">Caller ID</label>
+                <input id="sim-caller" type="text" value="+1 (512) 555-0194" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+              </div>
+              <div>
+                <label for="sim-state" class="block text-xs font-medium text-slate-700 mb-1">Caller State</label>
+                <select id="sim-state" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+                  <option value="TX">Texas (TX)</option>
+                  <option value="FL">Florida (FL)</option>
+                  <option value="CA">California (CA)</option>
+                  <option value="NY">New York (NY)</option>
+                  <option value="OH">Ohio (OH)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between p-3 rounded-lg bg-slate-50 border border-slate-200">
+              <div>
+                <div class="text-xs font-semibold text-slate-800">Enable Call Recording</div>
+                <div class="text-[11px] text-slate-500">Saves playable audio clip in Call Logs</div>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input id="sim-record" type="checkbox" checked class="sr-only peer" />
+                <div class="w-9 h-5 bg-slate-300 rounded-full peer peer-checked:bg-indigo-600 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
+              </label>
+            </div>
+
+            <div class="flex gap-2 pt-1">
+              <button id="sim-start-btn" type="button" class="flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 shadow-sm transition-colors">
+                <i data-lucide="phone-call" class="w-4 h-4"></i>
+                Place Inbound Call
+              </button>
+              <button id="sim-random-btn" type="button" class="px-3 py-2.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-medium hover:bg-slate-50" title="Randomize Caller">
+                <i data-lucide="shuffle" class="w-4 h-4"></i>
+              </button>
+            </div>
+
+            <!-- Live Event Trace -->
+            <div class="pt-3 border-t border-slate-100">
+              <div class="text-xs font-bold text-slate-800 mb-2">Engine Webhook &amp; RTB Trace</div>
+              <div id="sim-trace" class="bg-slate-900 text-slate-200 rounded-lg p-3 h-48 overflow-y-auto code-block text-[11px] space-y-1.5 leading-relaxed">
+                <div class="text-slate-400">// Ready. Click "Place Inbound Call" to trigger IVR &amp; Routing engine.</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Live Call Console -->
+          <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between pb-4 border-b border-slate-100">
+                <div class="flex items-center gap-2.5">
+                  <span id="sim-status-dot" class="w-2.5 h-2.5 rounded-full bg-slate-300"></span>
+                  <h2 id="sim-status-label" class="text-sm font-bold text-slate-900">Idle — Waiting for Inbound Call</h2>
+                </div>
+                <div id="sim-timer" class="text-lg font-bold text-slate-900 tabular-nums code-block">00:00</div>
+              </div>
+
+              <!-- Stage A: Idle Placeholder -->
+              <div id="sim-stage-idle" class="py-12 text-center space-y-2">
+                <div class="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center mx-auto">
+                  <i data-lucide="headphones" class="w-6 h-6"></i>
+                </div>
+                <div class="text-sm font-semibold text-slate-800">Test IVR, RTB Bidding &amp; Payouts Live</div>
+                <p class="text-xs text-slate-500 max-w-md mx-auto">Start a call on the left to interact with Press 1 / Press 2 IVR, watch Real-Time Bidding pick the highest-paying buyer, and log a recorded call.</p>
+              </div>
+
+              <!-- Stage B: IVR Menu -->
+              <div id="sim-stage-ivr" class="hidden py-6 space-y-5">
+                <div class="p-4 rounded-xl bg-indigo-50 border border-indigo-100">
+                  <div class="text-[11px] font-semibold uppercase tracking-wider text-indigo-600 mb-1">IVR Audio Prompt Playing</div>
+                  <p id="sim-ivr-prompt" class="text-sm text-slate-800 font-medium"></p>
+                </div>
+                <div>
+                  <div class="text-xs font-semibold text-slate-700 mb-2.5">Press DTMF Key to Route Call:</div>
+                  <div id="sim-ivr-keys" class="grid grid-cols-1 sm:grid-cols-3 gap-3"></div>
+                </div>
+              </div>
+
+              <!-- Stage C: RTB Auction & Connected -->
+              <div id="sim-stage-connected" class="hidden py-5 space-y-5">
+                <div id="sim-rtb-box" class="hidden p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-xs font-bold text-slate-800">Real-Time Bidding (RTB) Auction Results</span>
+                    <span class="text-[11px] text-emerald-700 font-semibold">Winner Selected</span>
+                  </div>
+                  <div id="sim-rtb-bids" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+
+                <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div class="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">Connected to Buyer</div>
+                    <div id="sim-buyer-name" class="text-base font-bold text-slate-900 mt-0.5">—</div>
+                    <div id="sim-buyer-dest" class="text-xs text-slate-600 code-block mt-0.5">—</div>
+                  </div>
+                  <div class="flex items-center gap-1 h-8" aria-label="Live audio waveform">
+                    <span class="w-1 h-6 bg-emerald-500 rounded-full wave-bar" style="animation-delay:0ms"></span>
+                    <span class="w-1 h-8 bg-emerald-500 rounded-full wave-bar" style="animation-delay:120ms"></span>
+                    <span class="w-1 h-5 bg-emerald-500 rounded-full wave-bar" style="animation-delay:240ms"></span>
+                    <span class="w-1 h-7 bg-emerald-500 rounded-full wave-bar" style="animation-delay:360ms"></span>
+                    <span class="w-1 h-4 bg-emerald-500 rounded-full wave-bar" style="animation-delay:480ms"></span>
+                  </div>
+                </div>
+
+                <!-- Qualification Progress -->
+                <div class="space-y-1.5">
+                  <div class="flex items-center justify-between text-xs">
+                    <span class="font-medium text-slate-700">Payout Qualification Progress</span>
+                    <span id="sim-qual-text" class="font-semibold text-slate-900 tabular-nums">0s / 90s</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div id="sim-qual-bar" class="h-full bg-indigo-600 rounded-full transition-all duration-300" style="width:0%"></div>
+                  </div>
+                  <div id="sim-qual-badge" class="text-[11px] text-slate-500">Stay connected until threshold to earn payout.</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Active Call Controls -->
+            <div id="sim-active-controls" class="hidden pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+              <button id="sim-ff-btn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100 transition-colors">
+                <i data-lucide="fast-forward" class="w-4 h-4"></i>
+                Fast-Forward +30s
+              </button>
+              <button id="sim-hangup-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 shadow-sm transition-colors">
+                <i data-lucide="phone-off" class="w-4 h-4"></i>
+                Hang Up &amp; Save Log
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5: CALL LOGS & AUDIO ==================== -->
+      <section id="view-logs" class="hidden space-y-5">
+        <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex flex-col md:flex-row md:items-center gap-3">
+          <div class="relative flex-1">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3 top-2.5"></i>
+            <input id="log-search" type="text" placeholder="Search caller ID, buyer, or state..." class="w-full pl-9 pr-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+          </div>
+          <select id="log-filter-campaign" class="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="all">All Campaigns</option>
+          </select>
+          <select id="log-filter-status" class="rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <option value="all">All Statuses</option>
+            <option value="Qualified">Qualified (Paid)</option>
+            <option value="Unqualified">Unqualified (Short)</option>
+            <option value="No Buyer">No Buyer / Voicemail</option>
+          </select>
+          <button id="export-csv-logs" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-semibold hover:bg-slate-100">
+            <i data-lucide="download" class="w-3.5 h-3.5"></i>
+            CSV
+          </button>
+        </div>
+
+        <!-- Inline Recording Player Bar -->
+        <div id="audio-player-bar" class="hidden bg-slate-900 text-white rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+          <div class="flex items-center gap-3">
+            <button id="audio-toggle-btn" type="button" class="w-9 h-9 rounded-full bg-indigo-500 hover:bg-indigo-400 flex items-center justify-center text-white shrink-0">
+              <i data-lucide="pause" class="w-4 h-4"></i>
+            </button>
+            <div>
+              <div id="audio-title" class="text-xs font-semibold">Playing Recording</div>
+              <div id="audio-sub" class="text-[11px] text-slate-400">Simulated call recording preview</div>
+            </div>
+          </div>
+          <div class="flex-1 max-w-md flex items-center gap-3">
+            <span id="audio-cur" class="text-[11px] tabular-nums text-slate-300">0:00</span>
+            <div class="flex-1 h-1.5 bg-slate-700 rounded-full overflow-hidden">
+              <div id="audio-progress" class="h-full bg-indigo-400 rounded-full transition-all duration-200" style="width:0%"></div>
+            </div>
+            <span id="audio-dur" class="text-[11px] tabular-nums text-slate-300">0:05</span>
+          </div>
+          <button id="audio-close-btn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 self-end sm:self-center">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs">
+              <thead class="bg-slate-50 text-slate-500 uppercase tracking-wider text-[11px]">
+                <tr>
+                  <th class="px-4 py-3">Time</th>
+                  <th class="px-4 py-3">Caller</th>
+                  <th class="px-4 py-3">Campaign &amp; IVR</th>
+                  <th class="px-4 py-3">Buyer / RTB</th>
+                  <th class="px-4 py-3">Duration</th>
+                  <th class="px-4 py-3">Status</th>
+                  <th class="px-4 py-3 text-right">Payout / Cost</th>
+                  <th class="px-4 py-3 text-center">Recording</th>
+                </tr>
+              </thead>
+              <tbody id="logs-table-body" class="divide-y divide-slate-100"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 5B: FIREBASE LIVE DB ==================== -->
+      <section id="view-firebase" class="hidden space-y-6">
+        <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex items-start gap-3">
+            <div class="p-2 rounded-lg bg-amber-100 text-amber-700 shrink-0">
+              <i data-lucide="flame" class="w-5 h-5"></i>
+            </div>
+            <div>
+              <h2 class="text-sm font-bold text-amber-950">Firebase Cloud Firestore — Real-Time Database ($0 Spark Plan)</h2>
+              <p id="fb-status-text" class="text-xs text-amber-900 mt-0.5">Currently in Local Mode. Paste your Firebase Web App config below to sync Campaigns, Buyers, and Call Logs live to Firestore.</p>
+            </div>
+          </div>
+          <span id="fb-status-pill" class="px-3 py-1 rounded-full text-xs font-semibold bg-amber-200 text-amber-900 shrink-0 self-start sm:self-center">Disconnected</span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div>
+              <label for="fb-config-input" class="block text-xs font-bold text-slate-800 mb-1">1. Paste Your Firebase Config (JS object or JSON)</label>
+              <p class="text-[11px] text-slate-500 mb-2">From Firebase Console → Project Settings → Your apps → Web App. You can paste the entire <code>const firebaseConfig = { ... };</code> block directly.</p>
+              <textarea id="fb-config-input" rows="8" placeholder='const firebaseConfig = {
+  apiKey: "AIzaSy...",
+  authDomain: "your-app.firebaseapp.com",
+  projectId: "your-app",
+  storageBucket: "your-app.appspot.com",
+  messagingSenderId: "123456789",
+  appId: "1:123456:web:abcdef"
+};' class="w-full rounded-lg border border-slate-300 p-3 text-xs code-block focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+            </div>
+            <div id="fb-error-box" class="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
+            <div class="flex flex-wrap gap-2.5">
+              <button id="fb-connect-btn" type="button" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shadow-sm">
+                <i data-lucide="plug" class="w-3.5 h-3.5"></i>
+                Connect &amp; Sync Firestore
+              </button>
+              <button id="fb-seed-btn" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold hover:bg-emerald-100">
+                <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                Seed Sample Data to Cloud
+              </button>
+              <button id="fb-disconnect-btn" type="button" class="hidden inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 text-slate-600 text-xs font-semibold hover:bg-slate-50">
+                <i data-lucide="unplug" class="w-3.5 h-3.5"></i>
+                Disconnect
+              </button>
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div>
+              <h3 class="text-xs font-bold text-slate-800">2. Firestore Collections Auto-Created</h3>
+              <p class="text-[11px] text-slate-500 mt-0.5">Once connected, CallFlow automatically syncs these 3 collections in real time:</p>
+              <ul class="mt-2 space-y-1.5 text-xs text-slate-700">
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-indigo-500"></span><code class="code-block font-semibold">campaigns</code> — DIDs, IVR prompts &amp; RTB mode</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span><code class="code-block font-semibold">buyers</code> — Targets, caps, SIP/PSTN &amp; bids</li>
+                <li class="flex items-center gap-2"><span class="w-1.5 h-1.5 rounded-full bg-violet-500"></span><code class="code-block font-semibold">call_logs</code> — Calls, payouts &amp; recordings</li>
+              </ul>
+            </div>
+
+            <div class="pt-3 border-t border-slate-100">
+              <div class="flex items-center justify-between mb-1.5">
+                <span class="text-xs font-bold text-slate-800">3. Quick Test Security Rules</span>
+                <button type="button" data-copy="fb-rules-code" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1">
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Rules
+                </button>
+              </div>
+              <pre id="fb-rules-code" class="p-3 rounded-lg bg-slate-900 text-slate-100 text-[11px] code-block overflow-x-auto leading-relaxed">rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if true;
+    }
+  }
+}</pre>
+              <p class="text-[11px] text-slate-400 mt-1.5">Use test mode while developing; add Firebase Auth rules before public launch.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 6: PYTHON + MYSQL SCHEMA ==================== -->
+      <section id="view-backend" class="hidden space-y-6">
+        <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-sm font-bold text-indigo-950">Ready for Your Python + MySQL Backend</h2>
+            <p class="text-xs text-indigo-800 mt-0.5">Use this exact MySQL schema and Python FastAPI/Flask webhook blueprint to connect this UI to live Telnyx calls.</p>
+          </div>
+          <button id="export-json-btn" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 shrink-0">
+            <i data-lucide="file-json" class="w-4 h-4"></i>
+            Download Seed JSON
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-800">1. MySQL Schema (schema.sql)</span>
+              <button type="button" data-copy="sql-code" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy SQL
+              </button>
+            </div>
+            <pre id="sql-code" class="p-4 text-[11px] bg-slate-900 text-slate-100 overflow-x-auto code-block leading-relaxed flex-1">CREATE TABLE campaigns (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  tracking_did VARCHAR(24) UNIQUE NOT NULL,
+  routing_mode ENUM('priority','rtb') DEFAULT 'rtb',
+  payout_duration_sec INT DEFAULT 90,
+  ivr_prompt TEXT,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE buyers (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(120) NOT NULL,
+  destination VARCHAR(120) NOT NULL, -- Phone or SIP URI
+  dest_type ENUM('pstn','sip') DEFAULT 'sip',
+  priority INT DEFAULT 1,
+  daily_cap INT DEFAULT 50,
+  daily_used INT DEFAULT 0,
+  payout_usd DECIMAL(8,2) DEFAULT 20.00,
+  rtb_min_bid DECIMAL(8,2) DEFAULT 15.00,
+  rtb_max_bid DECIMAL(8,2) DEFAULT 30.00,
+  is_active TINYINT(1) DEFAULT 1
+);
+
+CREATE TABLE call_logs (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  call_control_id VARCHAR(100) UNIQUE,
+  campaign_id INT,
+  buyer_id INT,
+  caller_id VARCHAR(30),
+  caller_state VARCHAR(10),
+  ivr_digit VARCHAR(5),
+  duration_sec INT DEFAULT 0,
+  winning_bid DECIMAL(8,2) DEFAULT 0.00,
+  payout_usd DECIMAL(8,2) DEFAULT 0.00,
+  telecom_cost_usd DECIMAL(8,4) DEFAULT 0.0000,
+  recording_url TEXT,
+  status ENUM('Qualified','Unqualified','No Buyer'),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (campaign_id) REFERENCES campaigns(id),
+  FOREIGN KEY (buyer_id) REFERENCES buyers(id)
+);</pre>
+          </div>
+
+          <div class="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden flex flex-col">
+            <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <span class="text-xs font-bold text-slate-800">2. Python Webhook (app.py — FastAPI)</span>
+              <button type="button" data-copy="py-code" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1">
+                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Python
+              </button>
+            </div>
+            <pre id="py-code" class="p-4 text-[11px] bg-slate-900 text-slate-100 overflow-x-auto code-block leading-relaxed flex-1">from fastapi import FastAPI, Request
+import mysql.connector
+
+app = FastAPI()
+
+@app.post("/webhooks/telnyx")
+async def telnyx_webhook(request: Request):
+    event = await request.json()
+    ev_type = event["data"]["event_type"]
+    payload = event["data"]["payload"]
+
+    if ev_type == "call.initiated":
+        # 1. Lookup campaign by payload["to"] DID in MySQL
+        # 2. Answer call &amp; play IVR gather_using_speak
+        return {"action": "answer_and_ivr"}
+
+    elif ev_type == "call.gather.ended":
+        digit = payload.get("digits")
+        # 3. Query eligible MySQL buyers (is_active=1, daily_used &lt; daily_cap)
+        # 4. Run RTB ping or pick highest priority buyer
+        # 5. Transfer call to buyer destination (SIP or PSTN) + record
+        return {"action": "transfer_to_buyer", "digit": digit}
+
+    elif ev_type == "call.hangup":
+        # 6. Compute duration, check payout_duration_sec,
+        #    save call_logs row &amp; increment buyer daily_used
+        return {"status": "logged"}
+
+    return {"ok": True}</pre>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- ==================== MODAL: ADD CAMPAIGN ==================== -->
+  <div id="campaign-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">Create New Campaign</h3>
+        <button type="button" data-close-modal="campaign-modal" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="campaign-form" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Campaign Name</label>
+          <input id="c-name" type="text" required placeholder="e.g. Final Expense US" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Tracking DID</label>
+            <input id="c-did" type="text" required placeholder="+1 (888) 555-0199" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Qualify Threshold (sec)</label>
+            <input id="c-sec" type="number" min="10" max="600" value="90" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Routing Mode</label>
+          <select id="c-mode" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+            <option value="rtb">Real-Time Bidding (RTB)</option>
+            <option value="priority">Priority &amp; Cap Routing</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">IVR Greeting Prompt</label>
+          <textarea id="c-prompt" rows="2" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs">Press 1 for a new quote, Press 2 for existing customer support, or Press 3 for voicemail.</textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="campaign-modal" class="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">Save Campaign</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL: ADD BUYER ==================== -->
+  <div id="buyer-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-sm font-bold text-slate-900">Add Buyer Target</h3>
+        <button type="button" data-close-modal="buyer-modal" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-4 h-4"></i></button>
+      </div>
+      <form id="buyer-form" class="space-y-3">
+        <div>
+          <label class="block text-xs font-medium text-slate-700 mb-1">Buyer Name</label>
+          <input id="b-name" type="text" required placeholder="e.g. Summit Insurance Call Center" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div class="col-span-2">
+            <label class="block text-xs font-medium text-slate-700 mb-1">Destination (Phone or SIP)</label>
+            <input id="b-dest" type="text" required placeholder="sip:calls@buyer.com" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Type</label>
+            <select id="b-type" class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs bg-white">
+              <option value="sip">SIP (1-Leg)</option>
+              <option value="pstn">PSTN (2-Leg)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Priority</label>
+            <input id="b-prio" type="number" min="1" max="10" value="1" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Daily Cap</label>
+            <input id="b-cap" type="number" min="1" max="500" value="40" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">Fixed Payout $</label>
+            <input id="b-payout" type="number" min="1" step="0.5" value="22" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">RTB Min Bid ($)</label>
+            <input id="b-min" type="number" min="1" step="0.5" value="18" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-700 mb-1">RTB Max Bid ($)</label>
+            <input id="b-max" type="number" min="1" step="0.5" value="32" required class="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs" />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" data-close-modal="buyer-modal" class="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">Cancel</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700">Save Buyer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"></div>
+
+  <script>
+    const STORAGE_KEY = 'callflow_mvp_state_v1';
+
+    function getDefaultState() {
+      return {
+        campaigns: [
+          {
+            id: 'cmp_1',
+            name: 'Auto Insurance Inbound US',
+            did: '+1 (844) 555-0120',
+            routingMode: 'rtb',
+            payoutSec: 90,
+            ivrPrompt: 'Thanks for calling Auto Savings. Press 1 for a new auto insurance quote, Press 2 for existing policy support, or Press 3 to leave a voicemail.',
+            ivrKeys: [
+              { digit: '1', label: 'New Auto Quote', action: 'route' },
+              { digit: '2', label: 'Existing Policy', action: 'route' },
+              { digit: '3', label: 'Voicemail', action: 'voicemail' }
+            ]
+          },
+          {
+            id: 'cmp_2',
+            name: 'Medicare Advantage 2026',
+            did: '+1 (833) 555-0188',
+            routingMode: 'priority',
+            payoutSec: 120,
+            ivrPrompt: 'Welcome to Senior Benefits Desk. Press 1 if you have Medicare Part A and B, Press 2 to speak with an advisor, or Press 3 to opt out.',
+            ivrKeys: [
+              { digit: '1', label: 'Qualified Part A & B', action: 'route' },
+              { digit: '2', label: 'General Advisor', action: 'route' },
+              { digit: '3', label: 'Opt-Out / End', action: 'voicemail' }
+            ]
+          },
+          {
+            id: 'cmp_3',
+            name: 'Home Solar Leads TX/FL',
+            did: '+1 (512) 555-0144',
+            routingMode: 'rtb',
+            payoutSec: 60,
+            ivrPrompt: 'Solar Rebate Center. Press 1 if you own your home, Press 2 for commercial solar, or Press 3 for voicemail.',
+            ivrKeys: [
+              { digit: '1', label: 'Homeowner Solar', action: 'route' },
+              { digit: '2', label: 'Commercial Solar', action: 'route' },
+              { digit: '3', label: 'Voicemail', action: 'voicemail' }
+            ]
+          }
+        ],
+        buyers: [
+          { id: 'buy_1', name: 'Apex Auto Desk', dest: 'sip:inbound@apexauto.io', type: 'sip', priority: 1, cap: 50, used: 18, payout: 24.00, rtbMin: 20, rtbMax: 34, active: true },
+          { id: 'buy_2', name: 'Liberty Quotes LLC', dest: '+1 (305) 555-0177', type: 'pstn', priority: 2, cap: 40, used: 29, payout: 21.50, rtbMin: 18, rtbMax: 30, active: true },
+          { id: 'buy_3', name: 'CareFirst Senior Call', dest: 'sip:medicare@carefirst.net', type: 'sip', priority: 1, cap: 30, used: 14, payout: 32.00, rtbMin: 26, rtbMax: 42, active: true },
+          { id: 'buy_4', name: 'SunGrid Direct', dest: '+1 (407) 555-0162', type: 'pstn', priority: 3, cap: 25, used: 25, payout: 19.00, rtbMin: 15, rtbMax: 25, active: true }
+        ],
+        logs: [
+          { id: 'log_105', time: '10 mins ago', caller: '+1 (512) 555-0132', state: 'TX', campaignId: 'cmp_1', campaignName: 'Auto Insurance Inbound US', ivrDigit: '1', buyerName: 'Apex Auto Desk', routingType: 'RTB ($29.50)', duration: 164, status: 'Qualified', payout: 29.50, cost: 0.0096, recorded: true },
+          { id: 'log_104', time: '24 mins ago', caller: '+1 (305) 555-0191', state: 'FL', campaignId: 'cmp_2', campaignName: 'Medicare Advantage 2026', ivrDigit: '1', buyerName: 'CareFirst Senior Call', routingType: 'Priority #1', duration: 215, status: 'Qualified', payout: 32.00, cost: 0.0128, recorded: true },
+          { id: 'log_103', time: '41 mins ago', caller: '+1 (213) 555-0174', state: 'CA', campaignId: 'cmp_1', campaignName: 'Auto Insurance Inbound US', ivrDigit: '2', buyerName: 'Liberty Quotes LLC', routingType: 'RTB ($23.00)', duration: 48, status: 'Unqualified', payout: 0.00, cost: 0.0082, recorded: true },
+          { id: 'log_102', time: '1 hr ago', caller: '+1 (407) 555-0118', state: 'FL', campaignId: 'cmp_3', campaignName: 'Home Solar Leads TX/FL', ivrDigit: '1', buyerName: 'Apex Auto Desk', routingType: 'RTB ($26.00)', duration: 112, status: 'Qualified', payout: 26.00, cost: 0.0064, recorded: true },
+          { id: 'log_101', time: '2 hrs ago', caller: '+1 (614) 555-0155', state: 'OH', campaignId: 'cmp_2', campaignName: 'Medicare Advantage 2026', ivrDigit: '3', buyerName: 'Voicemail', routingType: 'IVR Drop', duration: 14, status: 'No Buyer', payout: 0.00, cost: 0.0032, recorded: false }
+        ]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.campaigns) && Array.isArray(parsed.buyers) && Array.isArray(parsed.logs)) {
+            return parsed;
+          }
+        }
+      } catch (_) {}
+      return getDefaultState();
+    }
+
+    let state = loadState();
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (_) {}
+    }
+
+    const FB_CONFIG_KEY = 'callflow_firebase_config_v1';
+    let fbApp = null;
+    let fbDb = null;
+    let fbConnected = false;
+    let fbUnsubs = [];
+
+    function parseFirebaseConfig(raw) {
+      const cleaned = raw.trim();
+      try {
+        const parsed = JSON.parse(cleaned);
+        if (parsed && parsed.apiKey && parsed.projectId) return parsed;
+      } catch (_) {}
+      const keys = ['apiKey', 'authDomain', 'projectId', 'storageBucket', 'messagingSenderId', 'appId'];
+      const out = {};
+      keys.forEach(k => {
+        const m = cleaned.match(new RegExp(k + `\\s*:\\s*["']([^"']+)["']`));
+        if (m) out[k] = m[1];
+      });
+      if (!out.apiKey || !out.projectId) {
+        throw new Error('Could not find apiKey and projectId. Paste the full firebaseConfig object from Firebase Console.');
+      }
+      return out;
+    }
+
+    function updateFirebaseStatusUI(connected, projectId = '', errorMsg = '') {
+      fbConnected = connected;
+      const errBox = document.getElementById('fb-error-box');
+      if (errorMsg) {
+        errBox.textContent = errorMsg;
+        errBox.classList.remove('hidden');
+      } else {
+        errBox.classList.add('hidden');
+      }
+
+      document.getElementById('fb-status-pill').textContent = connected ? `Connected (${projectId})` : 'Disconnected';
+      document.getElementById('fb-status-pill').className = connected
+        ? 'px-3 py-1 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 shrink-0 self-start sm:self-center'
+        : 'px-3 py-1 rounded-full text-xs font-semibold bg-amber-200 text-amber-900 shrink-0 self-start sm:self-center';
+
+      document.getElementById('fb-status-text').textContent = connected
+        ? `Live real-time sync active with Firestore project "${projectId}". Every campaign, buyer, and simulated call is saved in the cloud.`
+        : 'Currently in Local Mode. Paste your Firebase Web App config below to sync Campaigns, Buyers, and Call Logs live to Firestore.';
+
+      document.getElementById('fb-nav-badge').textContent = connected ? 'LIVE' : 'SETUP';
+      document.getElementById('fb-nav-badge').className = connected
+        ? 'ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700'
+        : 'ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700';
+
+      document.getElementById('sidebar-db-dot').className = connected
+        ? 'w-2 h-2 rounded-full bg-emerald-500 pulse-dot'
+        : 'w-2 h-2 rounded-full bg-amber-500 pulse-dot';
+      document.getElementById('sidebar-db-label').textContent = connected ? `Firestore: ${projectId}` : 'Local Mode ($0)';
+      document.getElementById('sidebar-db-sub').textContent = connected
+        ? 'Real-time cloud database synced via Firebase Spark Plan.'
+        : 'Connect Firebase Firestore in "Firebase Live DB" tab for real-time cloud sync.';
+
+      document.getElementById('fb-seed-btn').classList.toggle('hidden', !connected);
+      document.getElementById('fb-disconnect-btn').classList.toggle('hidden', !connected);
+    }
+
+    async function seedFirestoreIfEmpty(force = false) {
+      if (!fbDb) return;
+      const cmpSnap = await fbDb.collection('campaigns').limit(1).get();
+      if (force || cmpSnap.empty) {
+        const def = getDefaultState();
+        const batch = fbDb.batch();
+        def.campaigns.forEach(c => batch.set(fbDb.collection('campaigns').doc(c.id), c));
+        def.buyers.forEach(b => batch.set(fbDb.collection('buyers').doc(b.id), b));
+        def.logs.forEach((l, idx) => batch.set(fbDb.collection('call_logs').doc(l.id), { ...l, createdAtMs: Date.now() - idx * 600000 }));
+        await batch.commit();
+        showToast('Sample data synced to Cloud Firestore');
+      }
+    }
+
+    async function connectFirebase(cfg, silent = false) {
+      if (!window.firebase || !window.firebase.firestore) {
+        updateFirebaseStatusUI(false, '', 'Firebase SDK did not load. Check internet connection.');
+        return;
+      }
+      try {
+        disconnectFirebase(true);
+        const appName = 'callflow_' + cfg.projectId;
+        const existing = firebase.apps.find(a => a.name === appName);
+        fbApp = existing || firebase.initializeApp(cfg, appName);
+        fbDb = fbApp.firestore();
+
+        await seedFirestoreIfEmpty(false);
+
+        const u1 = fbDb.collection('campaigns').onSnapshot(snap => {
+          state.campaigns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderAll();
+        }, err => updateFirebaseStatusUI(false, '', 'Firestore read error: ' + err.message));
+
+        const u2 = fbDb.collection('buyers').onSnapshot(snap => {
+          state.buyers = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.priority || 1) - (b.priority || 1));
+          renderAll();
+        });
+
+        const u3 = fbDb.collection('call_logs').orderBy('createdAtMs', 'desc').limit(100).onSnapshot(snap => {
+          state.logs = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+          renderAll();
+        });
+
+        fbUnsubs = [u1, u2, u3];
+        try { localStorage.setItem(FB_CONFIG_KEY, JSON.stringify(cfg)); } catch (_) {}
+        updateFirebaseStatusUI(true, cfg.projectId);
+        if (!silent) showToast(`Connected to Firestore (${cfg.projectId})`);
+      } catch (err) {
+        updateFirebaseStatusUI(false, '', err.message || 'Connection failed');
+      }
+    }
+
+    function disconnectFirebase(silent = false) {
+      fbUnsubs.forEach(fn => { try { fn(); } catch (_) {} });
+      fbUnsubs = [];
+      fbDb = null;
+      fbConnected = false;
+      if (!silent) {
+        try { localStorage.removeItem(FB_CONFIG_KEY); } catch (_) {}
+        state = loadState();
+        updateFirebaseStatusUI(false);
+        renderAll();
+        showToast('Disconnected from Firebase (Local Mode active)');
+      }
+    }
+
+    function fbWriteDoc(col, id, data) {
+      if (fbConnected && fbDb) {
+        fbDb.collection(col).doc(id).set(data, { merge: true }).catch(err => showToast('Firestore write error: ' + err.message));
+      }
+    }
+
+    function fbDeleteDoc(col, id) {
+      if (fbConnected && fbDb) {
+        fbDb.collection(col).doc(id).delete().catch(err => showToast('Firestore delete error: ' + err.message));
+      }
+    }
+
+    let currentTab = 'overview';
+    let overviewChart = null;
+    let toastTimer = null;
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function fmtDur(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}m ${String(s).padStart(2, '0')}s`;
+    }
+
+    function fmtClock(sec) {
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    }
+
+    // ==================== NAVIGATION ====================
+    const PAGE_META = {
+      overview: ['Overview', 'Real-time inbound call analytics, routing performance, and payout tracking'],
+      campaigns: ['Campaigns & IVR', 'Configure tracking numbers, IVR menus, and qualification rules'],
+      buyers: ['Buyers & RTB Routing', 'Manage call targets, daily caps, SIP/PSTN destinations, and RTB bids'],
+      simulator: ['Live Call Simulator', 'Test IVR flows, Real-Time Bidding auctions, recordings, and payouts at $0 cost'],
+      logs: ['Call Logs & Recordings', 'Inspect every inbound call, payout qualification, and playback recorded audio'],
+      firebase: ['Firebase Live DB', 'Connect Cloud Firestore ($0 free tier) for real-time cloud sync without local servers'],
+      backend: ['Python + MySQL Schema', 'Database tables and FastAPI webhook starter code for live Telnyx integration']
+    };
+
+    function switchTab(tab) {
+      currentTab = tab;
+      document.querySelectorAll('section[id^="view-"]').forEach(sec => sec.classList.add('hidden'));
+      const activeSec = document.getElementById(`view-${tab}`);
+      if (activeSec) activeSec.classList.remove('hidden');
+
+      document.querySelectorAll('.nav-item').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.tab === tab);
+      });
+
+      const meta = PAGE_META[tab] || PAGE_META.overview;
+      document.getElementById('page-title').textContent = meta[0];
+      document.getElementById('page-subtitle').textContent = meta[1];
+
+      // Close mobile sidebar
+      document.getElementById('sidebar').classList.add('-translate-x-full');
+      document.getElementById('sidebar-overlay').classList.add('hidden');
+
+      renderAll();
+    }
+
+    // ==================== RENDER FUNCTIONS ====================
+    function renderOverview() {
+      const logs = state.logs;
+      const totalCalls = logs.length;
+      const qualified = logs.filter(l => l.status === 'Qualified');
+      const totalRev = qualified.reduce((s, l) => s + l.payout, 0);
+      const totalCost = logs.reduce((s, l) => s + l.cost, 0);
+      const avgDur = totalCalls ? Math.round(logs.reduce((s, l) => s + l.duration, 0) / totalCalls) : 0;
+      const rpc = totalCalls ? totalRev / totalCalls : 0;
+      const activeBuyers = state.buyers.filter(b => b.active).length;
+
+      document.getElementById('kpi-total-calls').textContent = totalCalls;
+      document.getElementById('kpi-converted-sub').textContent = `${qualified.length} qualified (${totalCalls ? Math.round((qualified.length / totalCalls) * 100) : 0}% conv.)`;
+      document.getElementById('kpi-revenue').textContent = `$${totalRev.toFixed(2)}`;
+      document.getElementById('kpi-rpc').textContent = `$${rpc.toFixed(2)} avg RPC`;
+      document.getElementById('kpi-telecom').textContent = `$${totalCost.toFixed(4)}`;
+      document.getElementById('kpi-net-margin').textContent = `Net profit: $${(totalRev - totalCost).toFixed(2)}`;
+      document.getElementById('kpi-duration').textContent = fmtDur(avgDur);
+      document.getElementById('kpi-active-buyers').textContent = `${activeBuyers} of ${state.buyers.length} buyers active`;
+
+      // Buyer caps
+      const capEl = document.getElementById('overview-buyer-caps');
+      capEl.innerHTML = state.buyers.map(b => {
+        const pct = Math.min(100, Math.round((b.used / b.cap) * 100));
+        const barColor = pct >= 100 ? 'bg-rose-500' : pct >= 75 ? 'bg-amber-500' : 'bg-indigo-600';
+        return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium text-slate-800 truncate pr-2">${escapeHtml(b.name)}</span>
+              <span class="text-slate-500 tabular-nums shrink-0">${b.used}/${b.cap}</span>
+            </div>
+            <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+              <div class="h-full ${barColor} rounded-full" style="width:${pct}%"></div>
+            </div>
+          </div>`;
+      }).join('');
+
+      // Recent calls (top 5)
+      const recentEl = document.getElementById('overview-recent-calls');
+      recentEl.innerHTML = logs.slice(0, 5).map(l => `
+        <tr class="hover:bg-slate-50/80">
+          <td class="px-4 py-3 text-slate-500 whitespace-nowrap">${escapeHtml(l.time)}</td>
+          <td class="px-4 py-3 font-medium text-slate-900 whitespace-nowrap">${escapeHtml(l.caller)} <span class="text-slate-400">(${escapeHtml(l.state)})</span></td>
+          <td class="px-4 py-3 text-slate-700">${escapeHtml(l.campaignName)}</td>
+          <td class="px-4 py-3 text-slate-700">${escapeHtml(l.buyerName)}</td>
+          <td class="px-4 py-3 tabular-nums text-slate-600">${fmtDur(l.duration)}</td>
+          <td class="px-4 py-3">${statusBadge(l.status)}</td>
+          <td class="px-4 py-3 text-right font-semibold tabular-nums ${l.payout > 0 ? 'text-emerald-600' : 'text-slate-400'}">$${l.payout.toFixed(2)}</td>
+        </tr>`).join('');
+
+      // Chart
+      const labels = state.campaigns.map(c => c.name.length > 18 ? c.name.slice(0, 18) + '…' : c.name);
+      const callCounts = state.campaigns.map(c => logs.filter(l => l.campaignId === c.id).length);
+      const revTotals = state.campaigns.map(c => logs.filter(l => l.campaignId === c.id).reduce((s, l) => s + l.payout, 0));
+
+      const canvas = document.getElementById('overview-chart');
+      if (canvas && window.Chart) {
+        if (!overviewChart) {
+          overviewChart = new Chart(canvas.getContext('2d'), {
+            type: 'bar',
+            data: {
+              labels,
+              datasets: [
+                { label: 'Revenue ($)', data: revTotals, backgroundColor: '#4f46e5', borderRadius: 6, yAxisID: 'y' },
+                { label: 'Calls', data: callCounts, backgroundColor: '#10b981', borderRadius: 6, yAxisID: 'y1' }
+              ]
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              plugins: { legend: { position: 'top', labels: { boxWidth: 10, font: { size: 11 } } } },
+              scales: {
+                x: { grid: { display: false }, ticks: { font: { size: 11 } } },
+                y: { type: 'linear', position: 'left', beginAtZero: true, ticks: { callback: v => '$' + v, font: { size: 11 } } },
+                y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, ticks: { stepSize: 1, font: { size: 11 } } }
+              }
+            }
+          });
+        } else {
+          overviewChart.data.labels = labels;
+          overviewChart.data.datasets[0].data = revTotals;
+          overviewChart.data.datasets[1].data = callCounts;
+          overviewChart.update();
+        }
+      }
+    }
+
+    function statusBadge(status) {
+      if (status === 'Qualified') return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-100 text-emerald-700">Qualified</span>';
+      if (status === 'Unqualified') return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-100 text-amber-700">Unqualified</span>';
+      return '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600">No Buyer</span>';
+    }
+
+    function renderCampaigns() {
+      const grid = document.getElementById('campaigns-grid');
+      grid.innerHTML = state.campaigns.map(c => `
+        <div class="bg-white rounded-xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-slate-900">${escapeHtml(c.name)}</h3>
+                <div class="text-xs text-indigo-600 font-medium code-block mt-0.5">${escapeHtml(c.did)}</div>
+              </div>
+              <span class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${c.routingMode === 'rtb' ? 'bg-violet-100 text-violet-700' : 'bg-sky-100 text-sky-700'}">
+                ${c.routingMode === 'rtb' ? 'RTB Auction' : 'Priority Routing'}
+              </span>
+            </div>
+
+            <div class="flex flex-wrap gap-2 text-[11px] text-slate-600">
+              <span class="px-2 py-1 rounded bg-slate-100">Qualify: <strong>${c.payoutSec}s</strong></span>
+              <span class="px-2 py-1 rounded bg-slate-100">Calls: <strong>${state.logs.filter(l => l.campaignId === c.id).length}</strong></span>
+            </div>
+
+            <div class="p-3 rounded-lg bg-slate-50 border border-slate-100 space-y-2">
+              <div class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">IVR Menu Flow</div>
+              <p class="text-xs text-slate-700 italic">"${escapeHtml(c.ivrPrompt)}"</p>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-1.5 pt-1">
+                ${c.ivrKeys.map(k => `
+                  <div class="px-2 py-1.5 rounded bg-white border border-slate-200 text-[11px]">
+                    <span class="font-bold text-indigo-600">Press ${escapeHtml(k.digit)}:</span>
+                    <span class="text-slate-700">${escapeHtml(k.label)}</span>
+                  </div>`).join('')}
+              </div>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+            <button type="button" data-toggle-mode="${c.id}" class="text-xs font-medium text-slate-600 hover:text-indigo-600">
+              Switch to ${c.routingMode === 'rtb' ? 'Priority' : 'RTB'}
+            </button>
+            <button type="button" data-sim-campaign="${c.id}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-xs font-semibold hover:bg-indigo-100">
+              <i data-lucide="play" class="w-3.5 h-3.5"></i> Test in Simulator
+            </button>
+          </div>
+        </div>`).join('');
+      lucide.createIcons();
+    }
+
+    function renderBuyers() {
+      const tbody = document.getElementById('buyers-table-body');
+      tbody.innerHTML = state.buyers.map(b => {
+        const capFull = b.used >= b.cap;
+        return `
+          <tr class="hover:bg-slate-50/70">
+            <td class="px-4 py-3.5">
+              <div class="font-semibold text-slate-900">${escapeHtml(b.name)}</div>
+              <div class="text-[11px] text-slate-400">ID: ${b.id}</div>
+            </td>
+            <td class="px-4 py-3.5">
+              <div class="code-block text-slate-700">${escapeHtml(b.dest)}</div>
+              <span class="inline-block mt-0.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${b.type === 'sip' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}">
+                ${b.type === 'sip' ? 'SIP 1-Leg ($0.0032/m)' : 'PSTN 2-Leg ($0.0082/m)'}
+              </span>
+            </td>
+            <td class="px-4 py-3.5 font-semibold text-slate-700">#${b.priority}</td>
+            <td class="px-4 py-3.5 tabular-nums">
+              <span class="${capFull ? 'text-rose-600 font-bold' : 'text-slate-800 font-medium'}">${b.used} / ${b.cap}</span>
+              ${capFull ? '<span class="ml-1 text-[10px] text-rose-500">(Full)</span>' : ''}
+            </td>
+            <td class="px-4 py-3.5 tabular-nums">
+              <div class="font-semibold text-slate-900">$${b.payout.toFixed(2)} fixed</div>
+              <div class="text-[11px] text-violet-600">RTB: $${b.rtbMin} – $${b.rtbMax}</div>
+            </td>
+            <td class="px-4 py-3.5">
+              <button type="button" data-toggle-buyer="${b.id}" class="px-2.5 py-1 rounded-full text-[11px] font-semibold ${b.active ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-200 text-slate-600'}">
+                ${b.active ? 'Active' : 'Paused'}
+              </button>
+            </td>
+            <td class="px-4 py-3.5 text-right space-x-2 whitespace-nowrap">
+              <button type="button" data-reset-cap="${b.id}" class="text-xs text-indigo-600 hover:underline">Reset Cap</button>
+              <button type="button" data-delete-buyer="${b.id}" class="text-xs text-rose-600 hover:underline">Remove</button>
+            </td>
+          </tr>`;
+      }).join('');
+    }
+
+    function renderLogs() {
+      const search = document.getElementById('log-search').value.trim().toLowerCase();
+      const cmpFilter = document.getElementById('log-filter-campaign').value;
+      const statusFilter = document.getElementById('log-filter-status').value;
+
+      // Sync campaign dropdown
+      const cmpSelect = document.getElementById('log-filter-campaign');
+      const prevVal = cmpSelect.value;
+      cmpSelect.innerHTML = '<option value="all">All Campaigns</option>' + state.campaigns.map(c =>
+        `<option value="${c.id}">${escapeHtml(c.name)}</option>`
+      ).join('');
+      cmpSelect.value = state.campaigns.some(c => c.id === prevVal) ? prevVal : 'all';
+
+      const filtered = state.logs.filter(l => {
+        if (cmpFilter !== 'all' && l.campaignId !== cmpFilter) return false;
+        if (statusFilter !== 'all' && l.status !== statusFilter) return false;
+        if (search) {
+          const hay = `${l.caller} ${l.state} ${l.buyerName} ${l.campaignName}`.toLowerCase();
+          if (!hay.includes(search)) return false;
+        }
+        return true;
+      });
+
+      const tbody = document.getElementById('logs-table-body');
+      if (!filtered.length) {
+        tbody.innerHTML = '<tr><td colspan="8" class="px-4 py-8 text-center text-slate-400">No call logs match your current filters.</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(l => `
+        <tr class="hover:bg-slate-50/70">
+          <td class="px-4 py-3 text-slate-500 whitespace-nowrap">${escapeHtml(l.time)}</td>
+          <td class="px-4 py-3 whitespace-nowrap">
+            <div class="font-semibold text-slate-900">${escapeHtml(l.caller)}</div>
+            <div class="text-[11px] text-slate-400">State: ${escapeHtml(l.state)}</div>
+          </td>
+          <td class="px-4 py-3">
+            <div class="text-slate-800 font-medium">${escapeHtml(l.campaignName)}</div>
+            <div class="text-[11px] text-slate-500">IVR Key: <strong>${escapeHtml(l.ivrDigit || '—')}</strong></div>
+          </td>
+          <td class="px-4 py-3">
+            <div class="text-slate-800 font-medium">${escapeHtml(l.buyerName)}</div>
+            <div class="text-[11px] text-violet-600">${escapeHtml(l.routingType)}</div>
+          </td>
+          <td class="px-4 py-3 tabular-nums font-medium text-slate-700">${fmtDur(l.duration)}</td>
+          <td class="px-4 py-3">${statusBadge(l.status)}</td>
+          <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+            <div class="font-semibold ${l.payout > 0 ? 'text-emerald-600' : 'text-slate-400'}">+$${l.payout.toFixed(2)}</div>
+            <div class="text-[11px] text-slate-400">Cost: $${l.cost.toFixed(4)}</div>
+          </td>
+          <td class="px-4 py-3 text-center">
+            ${l.recorded
+              ? `<button type="button" data-play-log="${l.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-700 text-[11px] font-semibold hover:bg-indigo-100"><i data-lucide="play" class="w-3 h-3"></i> Play</button>`
+              : '<span class="text-[11px] text-slate-400">None</span>'}
+          </td>
+        </tr>`).join('');
+      lucide.createIcons();
+    }
+
+    function syncSimCampaignDropdown() {
+      const sel = document.getElementById('sim-campaign');
+      const prev = sel.value;
+      sel.innerHTML = state.campaigns.map(c =>
+        `<option value="${c.id}">${escapeHtml(c.name)} (${c.routingMode.toUpperCase()})</option>`
+      ).join('');
+      if (state.campaigns.some(c => c.id === prev)) sel.value = prev;
+    }
+
+    function renderAll() {
+      renderOverview();
+      renderCampaigns();
+      renderBuyers();
+      renderLogs();
+      syncSimCampaignDropdown();
+    }
+
+    // ==================== LIVE CALL SIMULATOR ====================
+    let simSession = null;
+    let simInterval = null;
+
+    function addTrace(msg, cls = 'text-slate-200') {
+      const box = document.getElementById('sim-trace');
+      const line = document.createElement('div');
+      line.className = cls;
+      const now = new Date().toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      line.textContent = `[${now}] ${msg}`;
+      box.appendChild(line);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function startSimCall() {
+      if (simInterval) clearInterval(simInterval);
+      const cmpId = document.getElementById('sim-campaign').value;
+      const cmp = state.campaigns.find(c => c.id === cmpId) || state.campaigns[0];
+      const caller = document.getElementById('sim-caller').value.trim() || '+1 (512) 555-0194';
+      const callerState = document.getElementById('sim-state').value;
+      const record = document.getElementById('sim-record').checked;
+
+      simSession = {
+        cmp, caller, callerState, record,
+        phase: 'ivr',
+        seconds: 0,
+        ivrDigit: null,
+        buyer: null,
+        winningBid: 0,
+        routingLabel: ''
+      };
+
+      document.getElementById('sim-trace').innerHTML = '';
+      addTrace(`POST /webhooks/telnyx -> call.initiated (${caller} -> ${cmp.did})`, 'text-sky-400');
+      addTrace(`Campaign matched: "${cmp.name}" | Mode: ${cmp.routingMode.toUpperCase()}`, 'text-slate-300');
+      addTrace(`Playing IVR greeting & listening for DTMF digit...`, 'text-amber-300');
+
+      document.getElementById('sim-status-dot').className = 'w-2.5 h-2.5 rounded-full bg-amber-500 pulse-dot';
+      document.getElementById('sim-status-label').textContent = 'IVR Active — Waiting for Caller Keypress';
+      document.getElementById('sim-timer').textContent = '00:00';
+
+      document.getElementById('sim-stage-idle').classList.add('hidden');
+      document.getElementById('sim-stage-connected').classList.add('hidden');
+      document.getElementById('sim-stage-ivr').classList.remove('hidden');
+      document.getElementById('sim-active-controls').classList.remove('hidden');
+      document.getElementById('sim-ff-btn').classList.add('hidden');
+
+      document.getElementById('sim-ivr-prompt').textContent = `"${cmp.ivrPrompt}"`;
+      document.getElementById('sim-ivr-keys').innerHTML = cmp.ivrKeys.map(k => `
+        <button type="button" data-ivr-digit="${k.digit}" class="p-3 rounded-xl border border-slate-200 hover:border-indigo-500 hover:bg-indigo-50 text-left transition-colors">
+          <div class="text-sm font-bold text-indigo-600">Press ${escapeHtml(k.digit)}</div>
+          <div class="text-xs text-slate-700 mt-0.5">${escapeHtml(k.label)}</div>
+        </button>`).join('');
+
+      simInterval = setInterval(() => {
+        if (!simSession) return;
+        simSession.seconds += 1;
+        updateSimTimerUI();
+      }, 1000);
+    }
+
+    function handleIvrChoice(digit) {
+      if (!simSession || simSession.phase !== 'ivr') return;
+      const keyObj = simSession.cmp.ivrKeys.find(k => k.digit === digit);
+      simSession.ivrDigit = digit;
+      addTrace(`POST /webhooks/telnyx -> call.gather.ended (digit="${digit}" -> ${keyObj ? keyObj.label : ''})`, 'text-sky-400');
+
+      if (!keyObj || keyObj.action === 'voicemail') {
+        addTrace(`IVR action: Voicemail / Hangup. No buyer dialed.`, 'text-rose-400');
+        simSession.buyer = null;
+        simSession.routingLabel = 'IVR Drop';
+        finishSimCall();
+        return;
+      }
+
+      // Find eligible buyers
+      const eligible = state.buyers.filter(b => b.active && b.used < b.cap);
+      if (!eligible.length) {
+        addTrace(`No eligible buyers (all paused or daily caps reached).`, 'text-rose-400');
+        simSession.buyer = null;
+        simSession.routingLabel = 'Caps Full';
+        finishSimCall();
+        return;
+      }
+
+      let winner = null;
+      const rtbBox = document.getElementById('sim-rtb-box');
+      const rtbBidsEl = document.getElementById('sim-rtb-bids');
+
+      if (simSession.cmp.routingMode === 'rtb') {
+        addTrace(`Running RTB Auction across ${eligible.length} active buyer(s)...`, 'text-violet-300');
+        const bids = state.buyers.map(b => {
+          if (!b.active) return { buyer: b, bid: 0, reason: 'Paused' };
+          if (b.used >= b.cap) return { buyer: b, bid: 0, reason: 'Cap Full' };
+          const raw = b.rtbMin + Math.random() * (b.rtbMax - b.rtbMin);
+          const bid = Math.round(raw * 2) / 2;
+          return { buyer: b, bid, reason: 'Accepted' };
+        }).sort((a, b) => b.bid - a.bid);
+
+        winner = bids[0].buyer;
+        simSession.winningBid = bids[0].bid;
+        simSession.routingLabel = `RTB ($${bids[0].bid.toFixed(2)})`;
+
+        bids.forEach(item => {
+          addTrace(`  RTB Ping ${item.buyer.name}: ${item.bid > 0 ? '$' + item.bid.toFixed(2) : item.reason}`, item.buyer.id === winner.id ? 'text-emerald-400' : 'text-slate-400');
+        });
+
+        rtbBox.classList.remove('hidden');
+        rtbBidsEl.innerHTML = bids.map(item => `
+          <div class="px-3 py-2 rounded-lg border text-xs flex items-center justify-between ${item.buyer.id === winner.id ? 'bg-emerald-50 border-emerald-300 font-semibold text-emerald-900' : 'bg-white border-slate-200 text-slate-600'}">
+            <span class="truncate pr-2">${escapeHtml(item.buyer.name)}</span>
+            <span class="tabular-nums shrink-0">${item.bid > 0 ? '$' + item.bid.toFixed(2) : item.reason}</span>
+          </div>`).join('');
+      } else {
+        eligible.sort((a, b) => a.priority - b.priority);
+        winner = eligible[0];
+        simSession.winningBid = winner.payout;
+        simSession.routingLabel = `Priority #${winner.priority}`;
+        rtbBox.classList.add('hidden');
+        addTrace(`Priority Router selected #${winner.priority}: ${winner.name} ($${winner.payout.toFixed(2)})`, 'text-emerald-400');
+      }
+
+      simSession.buyer = winner;
+      simSession.phase = 'connected';
+      addTrace(`Transferring call via ${winner.type.toUpperCase()} -> ${winner.dest}${simSession.record ? ' [Recording ON]' : ''}`, 'text-emerald-300');
+
+      document.getElementById('sim-status-dot').className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 pulse-dot';
+      document.getElementById('sim-status-label').textContent = 'Call Connected — Live Audio Bridge';
+      document.getElementById('sim-stage-ivr').classList.add('hidden');
+      document.getElementById('sim-stage-connected').classList.remove('hidden');
+      document.getElementById('sim-ff-btn').classList.remove('hidden');
+
+      document.getElementById('sim-buyer-name').textContent = `${winner.name} (${simSession.routingLabel})`;
+      document.getElementById('sim-buyer-dest').textContent = `${winner.type.toUpperCase()}: ${winner.dest}`;
+      updateSimTimerUI();
+    }
+
+    function updateSimTimerUI() {
+      if (!simSession) return;
+      document.getElementById('sim-timer').textContent = fmtClock(simSession.seconds);
+      if (simSession.phase === 'connected') {
+        const thresh = simSession.cmp.payoutSec;
+        const pct = Math.min(100, Math.round((simSession.seconds / thresh) * 100));
+        document.getElementById('sim-qual-text').textContent = `${simSession.seconds}s / ${thresh}s`;
+        const bar = document.getElementById('sim-qual-bar');
+        bar.style.width = `${pct}%`;
+        if (simSession.seconds >= thresh) {
+          bar.classList.remove('bg-indigo-600');
+          bar.classList.add('bg-emerald-500');
+          document.getElementById('sim-qual-badge').textContent = `Qualified! Payout of $${simSession.winningBid.toFixed(2)} earned.`;
+          document.getElementById('sim-qual-badge').className = 'text-[11px] font-semibold text-emerald-700';
+        } else {
+          bar.classList.remove('bg-emerald-500');
+          bar.classList.add('bg-indigo-600');
+          document.getElementById('sim-qual-badge').textContent = `${thresh - simSession.seconds}s remaining to qualify for $${simSession.winningBid.toFixed(2)} payout.`;
+          document.getElementById('sim-qual-badge').className = 'text-[11px] text-slate-500';
+        }
+      }
+    }
+
+    function finishSimCall() {
+      if (!simSession) return;
+      if (simInterval) { clearInterval(simInterval); simInterval = null; }
+
+      const s = simSession;
+      const minsBilled = Math.max(1, Math.ceil(s.seconds / 60));
+      let ratePerMin = 0.0032; // Telnyx inbound SIP base
+      if (s.buyer && s.buyer.type === 'pstn') ratePerMin = 0.0082; // 2-leg PSTN
+      const telecomCost = +(minsBilled * ratePerMin).toFixed(4);
+
+      let status = 'No Buyer';
+      let payout = 0;
+      if (s.buyer) {
+        if (s.seconds >= s.cmp.payoutSec) {
+          status = 'Qualified';
+          payout = s.winningBid;
+          s.buyer.used += 1;
+        } else {
+          status = 'Unqualified';
+        }
+      }
+
+      const newLog = {
+        id: 'log_' + Date.now(),
+        time: 'Just now',
+        caller: s.caller,
+        state: s.callerState,
+        campaignId: s.cmp.id,
+        campaignName: s.cmp.name,
+        ivrDigit: s.ivrDigit || '—',
+        buyerName: s.buyer ? s.buyer.name : 'Voicemail / None',
+        routingType: s.routingLabel || 'Drop',
+        duration: s.seconds,
+        status,
+        payout,
+        cost: telecomCost,
+        recorded: Boolean(s.record && s.buyer)
+      };
+
+      state.logs.unshift(newLog);
+      saveState();
+      fbWriteDoc("call_logs", newLog.id, { ...newLog, createdAtMs: Date.now() });
+      if (s.buyer && status === "Qualified") { fbWriteDoc("buyers", s.buyer.id, s.buyer); }
+      addTrace(`Call ended (${s.seconds}s). Status: ${status} | Payout: $${payout.toFixed(2)} | Telnyx Cost: $${telecomCost.toFixed(4)}`, 'text-emerald-400');
+
+      simSession = null;
+      document.getElementById('sim-status-dot').className = 'w-2.5 h-2.5 rounded-full bg-slate-300';
+      document.getElementById('sim-status-label').textContent = 'Call Logged — Ready for Next Test';
+      document.getElementById('sim-stage-ivr').classList.add('hidden');
+      document.getElementById('sim-stage-connected').classList.add('hidden');
+      document.getElementById('sim-stage-idle').classList.remove('hidden');
+      document.getElementById('sim-active-controls').classList.add('hidden');
+
+      renderAll();
+      showToast(`Call saved: ${status} ($${payout.toFixed(2)})`);
+    }
+
+    // ==================== SIMULATED RECORDING PLAYER (Web Audio) ====================
+    let audioCtx = null;
+    let audioPlayTimer = null;
+    let audioElapsed = 0;
+    let audioPlaying = false;
+    const AUDIO_CLIP_SEC = 5;
+
+    function playTonePulse() {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 420 + (audioElapsed % 3) * 70;
+        gain.gain.setValueAtTime(0.04, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.25);
+      } catch (_) {}
+    }
+
+    function openRecordingPlayer(log) {
+      stopRecordingPlayer();
+      audioElapsed = 0;
+      audioPlaying = true;
+      document.getElementById('audio-player-bar').classList.remove('hidden');
+      document.getElementById('audio-title').textContent = `Recording: ${log.caller} → ${log.buyerName}`;
+      document.getElementById('audio-sub').textContent = `${log.campaignName} • Duration ${fmtDur(log.duration)} (5s synthesized preview)`;
+      document.getElementById('audio-cur').textContent = '0:00';
+      document.getElementById('audio-dur').textContent = `0:0${AUDIO_CLIP_SEC}`;
+      document.getElementById('audio-progress').style.width = '0%';
+      startAudioTicker();
+    }
+
+    function startAudioTicker() {
+      if (audioPlayTimer) clearInterval(audioPlayTimer);
+      playTonePulse();
+      audioPlayTimer = setInterval(() => {
+        if (!audioPlaying) return;
+        audioElapsed += 1;
+        document.getElementById('audio-cur').textContent = `0:0${Math.min(audioElapsed, AUDIO_CLIP_SEC)}`;
+        document.getElementById('audio-progress').style.width = `${Math.min(100, (audioElapsed / AUDIO_CLIP_SEC) * 100)}%`;
+        if (audioElapsed >= AUDIO_CLIP_SEC) {
+          audioPlaying = false;
+          clearInterval(audioPlayTimer);
+          audioPlayTimer = null;
+        } else {
+          playTonePulse();
+        }
+      }, 1000);
+    }
+
+    function stopRecordingPlayer() {
+      if (audioPlayTimer) { clearInterval(audioPlayTimer); audioPlayTimer = null; }
+      audioPlaying = false;
+    }
+
+    // ==================== EXPORTS & CLIPBOARD ====================
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function exportLogsCsv() {
+      const header = ['Time', 'Caller', 'State', 'Campaign', 'IVR_Key', 'Buyer', 'Routing', 'Duration_Sec', 'Status', 'Payout_USD', 'Telecom_Cost_USD'];
+      const rows = state.logs.map(l => [
+        l.time, l.caller, l.state, l.campaignName, l.ivrDigit, l.buyerName, l.routingType, l.duration, l.status, l.payout.toFixed(2), l.cost.toFixed(4)
+      ].map(v => `"${String(v).replace(/"/g, '""')}"`).join(','));
+      downloadFile('callflow_logs.csv', [header.join(','), ...rows].join('\n'), 'text/csv');
+      showToast('Call logs exported as CSV');
+    }
+
+    function copyElementText(elId) {
+      const text = document.getElementById(elId).textContent;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast('Copied to clipboard')).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy'); showToast('Copied to clipboard'); } catch (_) {}
+      document.body.removeChild(ta);
+    }
+
+    // ==================== EVENT LISTENERS ====================
+    document.querySelectorAll('.nav-item').forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById('mobile-menu-btn').addEventListener('click', () => {
+      document.getElementById('sidebar').classList.remove('-translate-x-full');
+      document.getElementById('sidebar-overlay').classList.remove('hidden');
+    });
+
+    function closeMobileMenu() {
+      document.getElementById('sidebar').classList.add('-translate-x-full');
+      document.getElementById('sidebar-overlay').classList.add('hidden');
+    }
+    document.getElementById('close-sidebar-btn').addEventListener('click', closeMobileMenu);
+    document.getElementById('sidebar-overlay').addEventListener('click', closeMobileMenu);
+
+    document.getElementById('desktop-sim-btn').addEventListener('click', () => switchTab('simulator'));
+    document.getElementById('mobile-sim-btn').addEventListener('click', () => switchTab('simulator'));
+    document.getElementById('export-csv-top').addEventListener('click', exportLogsCsv);
+    document.getElementById('export-csv-logs').addEventListener('click', exportLogsCsv);
+    document.getElementById('export-json-btn').addEventListener('click', () => {
+      downloadFile('callflow_seed_data.json', JSON.stringify(state, null, 2), 'application/json');
+      showToast('Seed JSON downloaded');
+    });
+
+    document.getElementById('reset-demo-btn').addEventListener('click', () => {
+      state = getDefaultState();
+      saveState();
+      renderAll();
+      showToast('Sample data reset');
+    });
+
+    // Delegate jump buttons, campaign actions, buyer actions, IVR clicks, audio clicks, copy buttons
+    document.addEventListener('click', e => {
+      const jump = e.target.closest('[data-jump]');
+      if (jump) { switchTab(jump.dataset.jump); return; }
+
+      const toggleMode = e.target.closest('[data-toggle-mode]');
+      if (toggleMode) {
+        const cmp = state.campaigns.find(c => c.id === toggleMode.dataset.toggleMode);
+        if (cmp) {
+          cmp.routingMode = cmp.routingMode === 'rtb' ? 'priority' : 'rtb';
+          saveState();
+          fbWriteDoc('campaigns', cmp.id, { routingMode: cmp.routingMode });
+          renderAll();
+          showToast(`${cmp.name} switched to ${cmp.routingMode.toUpperCase()}`);
+        }
+        return;
+      }
+
+      const simCmp = e.target.closest('[data-sim-campaign]');
+      if (simCmp) {
+        switchTab('simulator');
+        document.getElementById('sim-campaign').value = simCmp.dataset.simCampaign;
+        return;
+      }
+
+      const toggleBuyer = e.target.closest('[data-toggle-buyer]');
+      if (toggleBuyer) {
+        const b = state.buyers.find(x => x.id === toggleBuyer.dataset.toggleBuyer);
+        if (b) { b.active = !b.active; saveState(); fbWriteDoc("buyers", b.id, { active: b.active }); renderAll(); showToast(`${b.name} ${b.active ? 'activated' : 'paused'}`); }
+        return;
+      }
+
+      const resetCap = e.target.closest('[data-reset-cap]');
+      if (resetCap) {
+        const b = state.buyers.find(x => x.id === resetCap.dataset.resetCap);
+        if (b) { b.used = 0; saveState(); fbWriteDoc("buyers", b.id, { used: 0 }); renderAll(); showToast(`${b.name} daily cap reset`); }
+        return;
+      }
+
+      const delBuyer = e.target.closest('[data-delete-buyer]');
+      if (delBuyer) {
+        fbDeleteDoc("buyers", delBuyer.dataset.deleteBuyer);
+        state.buyers = state.buyers.filter(x => x.id !== delBuyer.dataset.deleteBuyer);
+        saveState();
+        renderAll();
+        showToast('Buyer removed');
+        return;
+      }
+
+      const ivrBtn = e.target.closest('[data-ivr-digit]');
+      if (ivrBtn) { handleIvrChoice(ivrBtn.dataset.ivrDigit); return; }
+
+      const playLog = e.target.closest('[data-play-log]');
+      if (playLog) {
+        const log = state.logs.find(x => x.id === playLog.dataset.playLog);
+        if (log) openRecordingPlayer(log);
+        return;
+      }
+
+      const copyBtn = e.target.closest('[data-copy]');
+      if (copyBtn) { copyElementText(copyBtn.dataset.copy); return; }
+
+      const closeModal = e.target.closest('[data-close-modal]');
+      if (closeModal) {
+        const m = document.getElementById(closeModal.dataset.closeModal);
+        if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+      }
+    });
+
+    // Simulator controls
+    document.getElementById('sim-start-btn').addEventListener('click', startSimCall);
+    document.getElementById('sim-random-btn').addEventListener('click', () => {
+      const areas = ['512', '305', '213', '407', '614', '713', '917'];
+      const states = ['TX', 'FL', 'CA', 'NY', 'OH'];
+      const area = areas[Math.floor(Math.random() * areas.length)];
+      const last = String(Math.floor(1000 + Math.random() * 8999));
+      document.getElementById('sim-caller').value = `+1 (${area}) 555-${last}`;
+      document.getElementById('sim-state').value = states[Math.floor(Math.random() * states.length)];
+    });
+    document.getElementById('sim-ff-btn').addEventListener('click', () => {
+      if (!simSession || simSession.phase !== 'connected') return;
+      simSession.seconds += 30;
+      addTrace(`Fast-forwarded call duration by +30s (now ${simSession.seconds}s)`, 'text-indigo-300');
+      updateSimTimerUI();
+    });
+    document.getElementById('sim-hangup-btn').addEventListener('click', finishSimCall);
+
+    // Audio player controls
+    document.getElementById('audio-toggle-btn').addEventListener('click', () => {
+      if (audioElapsed >= AUDIO_CLIP_SEC) audioElapsed = 0;
+      audioPlaying = !audioPlaying;
+      if (audioPlaying) startAudioTicker();
+    });
+    document.getElementById('audio-close-btn').addEventListener('click', () => {
+      stopRecordingPlayer();
+      document.getElementById('audio-player-bar').classList.add('hidden');
+    });
+
+    // Log filters
+    document.getElementById('log-search').addEventListener('input', renderLogs);
+    document.getElementById('log-filter-campaign').addEventListener('change', renderLogs);
+    document.getElementById('log-filter-status').addEventListener('change', renderLogs);
+
+    // Modals
+    document.getElementById('open-campaign-modal-btn').addEventListener('click', () => {
+      const m = document.getElementById('campaign-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    });
+    document.getElementById('open-buyer-modal-btn').addEventListener('click', () => {
+      const m = document.getElementById('buyer-modal');
+      m.classList.remove('hidden'); m.classList.add('flex');
+    });
+
+    document.getElementById('campaign-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const newCmp = {
+        id: 'cmp_' + Date.now(),
+        name: document.getElementById('c-name').value.trim(),
+        did: document.getElementById('c-did').value.trim(),
+        routingMode: document.getElementById('c-mode').value,
+        payoutSec: parseInt(document.getElementById('c-sec').value, 10) || 90,
+        ivrPrompt: document.getElementById('c-prompt').value.trim(),
+        ivrKeys: [
+          { digit: '1', label: 'Primary Sales', action: 'route' },
+          { digit: '2', label: 'Support', action: 'route' },
+          { digit: '3', label: 'Voicemail', action: 'voicemail' }
+        ]
+      };
+      state.campaigns.unshift(newCmp);
+      saveState();
+      fbWriteDoc('campaigns', newCmp.id, newCmp);
+      e.target.reset();
+      document.getElementById('campaign-modal').classList.add('hidden');
+      document.getElementById('campaign-modal').classList.remove('flex');
+      renderAll();
+      showToast('Campaign created');
+    });
+
+    document.getElementById('buyer-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const minBid = parseFloat(document.getElementById('b-min').value) || 15;
+      const maxBid = Math.max(minBid, parseFloat(document.getElementById('b-max').value) || 25);
+      const newBuyer = {
+        id: 'buy_' + Date.now(),
+        name: document.getElementById('b-name').value.trim(),
+        dest: document.getElementById('b-dest').value.trim(),
+        type: document.getElementById('b-type').value,
+        priority: parseInt(document.getElementById('b-prio').value, 10) || 1,
+        cap: parseInt(document.getElementById('b-cap').value, 10) || 40,
+        used: 0,
+        payout: parseFloat(document.getElementById('b-payout').value) || 20,
+        rtbMin: minBid,
+        rtbMax: maxBid,
+        active: true
+      };
+      state.buyers.push(newBuyer);
+      saveState();
+      fbWriteDoc('buyers', newBuyer.id, newBuyer);
+      e.target.reset();
+      document.getElementById('buyer-modal').classList.add('hidden');
+      document.getElementById('buyer-modal').classList.remove('flex');
+      renderAll();
+      showToast('Buyer target added');
+    });
+
+    document.getElementById('fb-connect-btn').addEventListener('click', () => {
+      try {
+        const cfg = parseFirebaseConfig(document.getElementById('fb-config-input').value);
+        connectFirebase(cfg, false);
+      } catch (err) {
+        updateFirebaseStatusUI(false, '', err.message);
+      }
+    });
+    document.getElementById('fb-seed-btn').addEventListener('click', () => seedFirestoreIfEmpty(true));
+    document.getElementById('fb-disconnect-btn').addEventListener('click', () => disconnectFirebase(false));
+
+    const DEFAULT_FB_CONFIG = {
+      apiKey: "AIzaSyABowVHA-BLJcO5sxK85FG7-KIsvH__kkM",
+      authDomain: "callflow-56192.firebaseapp.com",
+      projectId: "callflow-56192",
+      storageBucket: "callflow-56192.firebasestorage.app",
+      messagingSenderId: "1022020123013",
+      appId: "1:1022020123013:web:8aa0e67071acaea2a8ecec"
+    };
+
+    // Init
+    window.addEventListener('load', () => {
+      renderAll();
+      if (window.lucide) lucide.createIcons();
+      try {
+        const savedCfg = localStorage.getItem(FB_CONFIG_KEY);
+        const cfgToUse = savedCfg ? JSON.parse(savedCfg) : DEFAULT_FB_CONFIG;
+        if (cfgToUse && cfgToUse.projectId) {
+          document.getElementById('fb-config-input').value = JSON.stringify(cfgToUse, null, 2);
+          connectFirebase(cfgToUse, false);
+        }
+      } catch (_) {
+        document.getElementById('fb-config-input').value = JSON.stringify(DEFAULT_FB_CONFIG, null, 2);
+        connectFirebase(DEFAULT_FB_CONFIG, false);
+      }
+    });
+  </script>
+</body>
+</html>
