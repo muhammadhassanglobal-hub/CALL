@@ -9,6 +9,7 @@
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-app-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-firestore-compat.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/firebase@10.14.1/firebase-auth-compat.js"></script>
   <style>
     :root {
       font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -127,7 +128,23 @@
       <div id="sidebar-db-sub" class="text-[11px] text-slate-500 leading-relaxed">
         Connect Firebase Firestore in "Firebase Live DB" tab for real-time cloud sync.
       </div>
-      <button id="reset-demo-btn" type="button" class="mt-2.5 w-full text-xs text-slate-500 hover:text-slate-800 py-1.5 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 transition-colors">
+      <div id="sidebar-auth-box" class="mt-2.5 pt-2.5 border-t border-slate-200/80">
+        <div class="flex items-center justify-between gap-2 mb-1.5">
+          <span class="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
+            <i data-lucide="shield-check" class="w-3.5 h-3.5 text-indigo-600"></i>
+            <span id="sidebar-auth-label">Admin: Not Signed In</span>
+          </span>
+        </div>
+        <button id="open-auth-btn" type="button" class="w-full text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 py-1.5 px-2.5 rounded-lg transition-colors flex items-center justify-center gap-1.5">
+          <i data-lucide="log-in" class="w-3.5 h-3.5"></i>
+          Admin Login
+        </button>
+        <button id="signout-auth-btn" type="button" class="hidden w-full text-xs font-medium text-rose-600 hover:text-rose-700 py-1.5 px-2.5 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 transition-colors flex items-center justify-center gap-1.5">
+          <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+          Sign Out
+        </button>
+      </div>
+      <button id="reset-demo-btn" type="button" class="mt-2 w-full text-xs text-slate-500 hover:text-slate-800 py-1.5 px-2 rounded border border-slate-200 bg-white hover:bg-slate-50 transition-colors">
         Reset Sample Data
       </button>
     </div>
@@ -565,7 +582,7 @@
 
             <div class="pt-3 border-t border-slate-100">
               <div class="flex items-center justify-between mb-1.5">
-                <span class="text-xs font-bold text-slate-800">3. Quick Test Security Rules</span>
+                <span class="text-xs font-bold text-slate-800">3. Production Locked Security Rules</span>
                 <button type="button" data-copy="fb-rules-code" class="text-xs font-medium text-indigo-600 hover:text-indigo-800 inline-flex items-center gap-1">
                   <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copy Rules
                 </button>
@@ -574,11 +591,11 @@
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
-      allow read, write: if true;
+      allow read, write: if request.auth != null;
     }
   }
 }</pre>
-              <p class="text-[11px] text-slate-400 mt-1.5">Use test mode while developing; add Firebase Auth rules before public launch.</p>
+              <p class="text-[11px] text-emerald-600 font-medium mt-1.5">Blocks unauthorized public access while allowing signed-in Admin users and your Vercel Admin SDK backend.</p>
             </div>
           </div>
         </div>
@@ -792,6 +809,47 @@ async def telnyx_webhook(request: Request):
   <!-- Toast Notification -->
   <div id="toast" class="fixed bottom-5 right-5 z-50 hidden bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg"></div>
 
+
+  <!-- Admin Login Modal -->
+  <div id="auth-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-xl w-full max-w-md overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+        <div class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-600 flex items-center justify-center">
+            <i data-lucide="shield-check" class="w-4 h-4"></i>
+          </div>
+          <div>
+            <h3 class="text-sm font-bold text-slate-900">CallFlow Admin Login</h3>
+            <p class="text-[11px] text-slate-500">Sign in with your Firebase Auth admin account</p>
+          </div>
+        </div>
+        <button id="close-auth-modal" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100" aria-label="Close Login Modal">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+      <form id="auth-login-form" class="p-5 space-y-4">
+        <div id="auth-error-box" class="hidden p-3 rounded-lg bg-rose-50 border border-rose-200 text-xs text-rose-700"></div>
+        <div>
+          <label for="auth-email-input" class="block text-xs font-semibold text-slate-700 mb-1">Admin Email</label>
+          <input id="auth-email-input" type="email" required placeholder="admin@yourdomain.com" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+        </div>
+        <div>
+          <label for="auth-password-input" class="block text-xs font-semibold text-slate-700 mb-1">Password</label>
+          <input id="auth-password-input" type="password" required placeholder="••••••••" class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500" />
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button id="cancel-auth-modal" type="button" class="px-3.5 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-50">
+            Continue in Local Mode
+          </button>
+          <button id="submit-auth-btn" type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 text-white text-xs font-semibold hover:bg-indigo-700 inline-flex items-center gap-1.5">
+            <i data-lucide="lock" class="w-3.5 h-3.5"></i>
+            Sign In
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script>
     const STORAGE_KEY = 'callflow_mvp_state_v1';
 
@@ -946,24 +1004,39 @@ async def telnyx_webhook(request: Request):
       }
     }
 
+    let fbConnecting = false;
     async function connectFirebase(cfg, silent = false) {
+      if (fbConnecting) return;
       if (!window.firebase || !window.firebase.firestore) {
         updateFirebaseStatusUI(false, '', 'Firebase SDK did not load. Check internet connection.');
         return;
       }
+      fbConnecting = true;
       try {
         disconnectFirebase(true);
         const appName = 'callflow_' + cfg.projectId;
         const existing = firebase.apps.find(a => a.name === appName);
         fbApp = existing || firebase.initializeApp(cfg, appName);
         fbDb = fbApp.firestore();
+        if (!fbAuthUnsub) {
+          initFirebaseAuthListener(cfg);
+        } else {
+          lastFbConfig = cfg;
+        }
 
         await seedFirestoreIfEmpty(false);
 
         const u1 = fbDb.collection('campaigns').onSnapshot(snap => {
           state.campaigns = snap.docs.map(d => ({ id: d.id, ...d.data() }));
           renderAll();
-        }, err => updateFirebaseStatusUI(false, '', 'Firestore read error: ' + err.message));
+        }, err => {
+          if (err && err.code === 'permission-denied') {
+            updateFirebaseStatusUI(false, '', 'Firestore locked — sign in with your Admin account to sync live data.');
+            openAuthModal('Firestore is secured. Please sign in with your Admin email & password.');
+          } else {
+            updateFirebaseStatusUI(false, '', 'Firestore read error: ' + err.message);
+          }
+        });
 
         const u2 = fbDb.collection('buyers').onSnapshot(snap => {
           state.buyers = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => (a.priority || 1) - (b.priority || 1));
@@ -980,7 +1053,14 @@ async def telnyx_webhook(request: Request):
         updateFirebaseStatusUI(true, cfg.projectId);
         if (!silent) showToast(`Connected to Firestore (${cfg.projectId})`);
       } catch (err) {
-        updateFirebaseStatusUI(false, '', err.message || 'Connection failed');
+        if (err && (err.code === 'permission-denied' || String(err.message || '').includes('permissions'))) {
+          updateFirebaseStatusUI(false, '', 'Firestore locked — sign in with your Admin account to sync live data.');
+          openAuthModal('Firestore is secured. Please sign in with your Admin email & password.');
+        } else {
+          updateFirebaseStatusUI(false, '', err.message || 'Connection failed');
+        }
+      } finally {
+        fbConnecting = false;
       }
     }
 
@@ -1847,6 +1927,135 @@ async def telnyx_webhook(request: Request):
     });
     document.getElementById('fb-seed-btn').addEventListener('click', () => seedFirestoreIfEmpty(true));
     document.getElementById('fb-disconnect-btn').addEventListener('click', () => disconnectFirebase(false));
+
+    let fbAuth = null;
+    let fbAuthUnsub = null;
+    let currentAdminUser = null;
+    let lastFbConfig = null;
+
+    function openAuthModal(msg = '') {
+      const modal = document.getElementById('auth-modal');
+      const errBox = document.getElementById('auth-error-box');
+      if (msg) {
+        errBox.textContent = msg;
+        errBox.classList.remove('hidden');
+      } else {
+        errBox.textContent = '';
+        errBox.classList.add('hidden');
+      }
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+      setTimeout(() => document.getElementById('auth-email-input').focus(), 50);
+    }
+
+    function closeAuthModal() {
+      const modal = document.getElementById('auth-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function updateAuthUI(user) {
+      currentAdminUser = user || null;
+      const label = document.getElementById('sidebar-auth-label');
+      const loginBtn = document.getElementById('open-auth-btn');
+      const logoutBtn = document.getElementById('signout-auth-btn');
+      if (user) {
+        label.textContent = user.email || 'Admin Signed In';
+        label.title = user.email || 'Admin Signed In';
+        loginBtn.classList.add('hidden');
+        logoutBtn.classList.remove('hidden');
+      } else {
+        label.textContent = 'Admin: Not Signed In';
+        label.title = '';
+        loginBtn.classList.remove('hidden');
+        logoutBtn.classList.add('hidden');
+      }
+    }
+
+    function initFirebaseAuthListener(cfg) {
+      lastFbConfig = cfg;
+      if (!fbApp || !fbApp.auth) return;
+      fbAuth = fbApp.auth();
+      if (fbAuthUnsub) return;
+      fbAuthUnsub = fbAuth.onAuthStateChanged(user => {
+        updateAuthUI(user);
+        if (user && !fbConnected && !fbConnecting && lastFbConfig) {
+          closeAuthModal();
+          connectFirebase(lastFbConfig, true);
+        }
+      });
+    }
+
+    document.getElementById('open-auth-btn').addEventListener('click', () => openAuthModal(''));
+    document.getElementById('close-auth-modal').addEventListener('click', closeAuthModal);
+    document.getElementById('cancel-auth-modal').addEventListener('click', closeAuthModal);
+    document.getElementById('signout-auth-btn').addEventListener('click', async () => {
+      try {
+        if (fbAuth) await fbAuth.signOut();
+        disconnectFirebase(false);
+        updateAuthUI(null);
+        showToast('Signed out of Admin account');
+      } catch (err) {
+        showToast('Sign out failed: ' + err.message);
+      }
+    });
+
+    document.getElementById('auth-login-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = document.getElementById('auth-email-input').value.trim();
+      const password = document.getElementById('auth-password-input').value;
+      const errBox = document.getElementById('auth-error-box');
+      const submitBtn = document.getElementById('submit-auth-btn');
+      errBox.classList.add('hidden');
+      if (!fbAuth) {
+        if (!fbApp && window.firebase) {
+          const cfg = lastFbConfig || DEFAULT_FB_CONFIG;
+          const appName = 'callflow_' + cfg.projectId;
+          fbApp = firebase.apps.find(a => a.name === appName) || firebase.initializeApp(cfg, appName);
+          initFirebaseAuthListener(cfg);
+        }
+      }
+      if (!fbAuth) {
+        errBox.textContent = 'Firebase Auth SDK is not loaded. Check your internet connection.';
+        errBox.classList.remove('hidden');
+        return;
+      }
+      submitBtn.disabled = true;
+      submitBtn.textContent = 'Signing in...';
+      let timerId = null;
+      try {
+        const timeoutPromise = new Promise((_, reject) => {
+          timerId = setTimeout(() => reject(new Error('Login timed out (10s). Check your internet speed, confirm your Netlify domain is in Firebase Authorized Domains, and try again.')), 10000);
+        });
+        const doSignIn = async () => {
+          const restrictedOrigin = !window.location.origin || window.location.origin === 'null' || window.location.protocol === 'file:' || window.location.protocol === 'about:';
+          if (restrictedOrigin && window.firebase && firebase.auth && firebase.auth.Auth && firebase.auth.Auth.Persistence) {
+            try {
+              await Promise.race([
+                fbAuth.setPersistence(firebase.auth.Auth.Persistence.NONE),
+                new Promise(res => setTimeout(res, 1500))
+              ]);
+            } catch (_) {}
+          }
+          return fbAuth.signInWithEmailAndPassword(email, password);
+        };
+        await Promise.race([doSignIn(), timeoutPromise]);
+        document.getElementById('auth-password-input').value = '';
+        closeAuthModal();
+        showToast('Admin signed in! Syncing live Firestore...');
+        if (!fbConnected) {
+          connectFirebase(lastFbConfig || DEFAULT_FB_CONFIG, true);
+        }
+      } catch (err) {
+        errBox.textContent = err.message || 'Invalid email or password.';
+        errBox.classList.remove('hidden');
+      } finally {
+        if (timerId) clearTimeout(timerId);
+        submitBtn.disabled = false;
+        submitBtn.innerHTML = '<i data-lucide="lock" class="w-3.5 h-3.5"></i> Sign In';
+        if (window.lucide) lucide.createIcons();
+      }
+    });
 
     const DEFAULT_FB_CONFIG = {
       apiKey: "AIzaSyABowVHA-BLJcO5sxK85FG7-KIsvH__kkM",
